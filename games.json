@@ -1,5 +1,17 @@
 [
   {
+    "id": "neon-dash-rush",
+    "title": "Neon Dash Rush",
+    "category": "Arcade",
+    "branch": "NeonChallengeLegends",
+    "path": "./NeonChallengeLegends/",
+    "thumbnail": "./assets/NeonChallengeLegends.jpg",
+    "featured": true,
+    "orientation": "landscape",
+    "description": "Hold to rise, release to fall! Slide, dodge spinning saws and lasers, grab stars and coin magnets across 15 neon levels.",
+    "addedDate": "2026-11-30"
+  },
+  {
     "id": "count-control-legends",
     "title": "Count Control Legends",
     "category": "Arcade",
