@@ -1,5 +1,17 @@
 [
   {
+    "id": "bounce-hero",
+    "title": "Bounce Hero",
+    "category": "Action",
+    "branch": "RedBall4",
+    "path": "./RedBall4/",
+    "thumbnail": "./assets/RedBall4.jpg",
+    "featured": true,
+    "orientation": "landscape",
+    "description": "Roll, jump and stomp! Guide the brave red ball through 4 worlds and 20 physics levels, beat the cube bosses and find every hidden star.",
+    "addedDate": "2026-11-30"
+  },
+  {
     "id": "neon-dash-rush",
     "title": "Neon Dash Rush",
     "category": "Arcade",
