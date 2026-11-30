@@ -9,6 +9,12 @@ on:
 permissions:
   contents: write
 
+# Every branch deploys into the same gh-pages branch. Run deploys one after another so a
+# later deploy never overwrites an earlier one (they used to race and wipe each other's folder).
+concurrency:
+  group: gh-pages-deploy
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
