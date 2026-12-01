@@ -1,0 +1,19 @@
+{
+  "models": {
+    "runner": {
+      "file": "models/runner.glb",
+      "height": 1.95,
+      "rotateY": 180,
+      "runSpeed": 11,
+      "clips": { "run": "", "jump": "", "slide": "", "idle": "", "death": "", "sit": "", "hang": "" }
+    },
+    "tree": {
+      "file": "models/tree.glb",
+      "themes": { "frozen": "models/tree_snow.glb" }
+    },
+    "pillar": {
+      "file": "models/pillar.glb",
+      "themes": { "frozen": "models/pillar_ice.glb" }
+    }
+  }
+}
