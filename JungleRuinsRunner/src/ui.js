@@ -12,7 +12,12 @@ export class UI {
     on('btnResume', handlers.pause);
     on('btnQuit', handlers.menu);
     on('btnMenu', handlers.menu);
-    on('btnExit', handlers.exit);
+    // ✕ asks first: close the game, or keep playing
+    on('btnExit', () => { $('exitAsk').classList.remove('hidden'); $('btnExitStay').focus(); });
+    on('btnExitStay', () => $('exitAsk').classList.add('hidden'));
+    on('btnExitYes', () => { $('exitAsk').classList.add('hidden'); handlers.exit(); });
+    $('exitAsk').addEventListener('click', e => { if (e.target.id === 'exitAsk') { e.stopPropagation(); $('exitAsk').classList.add('hidden'); } });
+    window.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('exitAsk').classList.contains('hidden')) $('exitAsk').classList.add('hidden'); });
     on('btnShop', handlers.shop);
     on('btnShop2', handlers.shop);
     on('btnShopBack', handlers.menu);
@@ -38,6 +43,7 @@ export class UI {
   show(screen) {
     for (const id of SCREENS) $(id).classList.toggle('hidden', id !== screen);
     $('help').classList.add('hidden');
+    $('exitAsk').classList.add('hidden');
     $('hud').classList.toggle('hidden', screen === 'scrStart' || screen === 'scrShop');
   }
 
