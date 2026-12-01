@@ -106,7 +106,7 @@ function newRun() {
     stumbleT: 0, introT: 2.6, chaseD: 5.4, falling: false, pendingTurn: null, pendingT: 0,
     dead: false, deadT: 0, reason: '', launch: 0, mult: 1, vel: 0,
     trail: Array.from({ length: TRAIL_N }, () => ({ d: 0, x: 0, y: 0, z: 0, yaw: 0 })), trailHead: 0, trailCount: 0,
-    pw: { magnet: 0, shield: 0, boost: 0 }, invulnT: 0, mode: 'run',
+    pw: { magnet: 0, shield: 0, boost: 0 }, invulnT: 0, mode: 'run', revives: 0, adRevive: false,
     stats: { coins: 0, dist: 0, jumps: 0, slides: 0, powers: 0, turns: 0, carts: 0 },
   };
   cam.yaw = 0; cam.yawV = 0; cam.off.set(0, 0, 0);
@@ -147,6 +147,9 @@ const ui = new UI({
   theme: id => setTheme(id),
   quality: () => cycleQuality(),
   mute: () => toggleMute(),
+  reviveAd: () => reviveWithAd(),
+  reviveCoins: () => reviveWithCoins(),
+  reviveSkip: () => { if (state === 'revive' && !reviveBusy) endRun(); },
   exit: () => {
     try { if (window.parent && window.parent !== window) { window.parent.postMessage({ action: 'closeModal', type: 'GAME_ENDED' }, '*'); return; } } catch (e) { /* ignore */ }
     if (history.length > 1) history.back();
@@ -170,6 +173,12 @@ function buyUpgrade(kind) {
   audio.sfx('buy');
   renderShop();
 }
+
+// rewarded ads (ciel-ads.js): keep the game silent while an ad plays
+if (window.CielAds && window.CielAds.setGameHooks) window.CielAds.setGameHooks({
+  mute: () => audio.setMuted(true),
+  unmute: () => audio.setMuted(!!Save.data.muted),
+});
 
 function toggleMute() {
   audio.unlock();
@@ -257,6 +266,86 @@ function stumble() {
   fx.shake(0.55); fx.footDust(player.root.position, backDir(), 14, 2);
   audio.sfx('stumble'); audio.sfx('growl');
   ui.message('STUMBLE! The beast is behind you!', 1400);
+}
+
+// ---------------------------------------------------------------- revive (second chance)
+// After a crash the player can keep the run going: once per run by watching a rewarded ad,
+// or by paying coins (bank + this run's coins). The price doubles each time; at most MAX_REVIVES.
+const REVIVE_TIME = 6, MAX_REVIVES = 3, REVIVE_PRICE = [150, 300, 600], REVIVE_DASH = 2.2;
+let reviveT = 0, reviveBusy = false;
+const adsReady = () => !!(window.CielAds && window.CielAds.rewarded);
+const revivePrice = () => REVIVE_PRICE[Math.min(run.revives, REVIVE_PRICE.length - 1)];
+const coinsAvailable = () => Save.data.bank + run.coins;
+
+function offerRevive() {
+  if (run.revives >= MAX_REVIVES) return false;
+  const canAd = adsReady() && !run.adRevive, canPay = coinsAvailable() >= revivePrice();
+  if (!canAd && !canPay) return false;
+  state = 'revive';
+  reviveT = REVIVE_TIME; reviveBusy = false;
+  ui.powers([]);
+  ui.revive({ reason: run.reason, ad: canAd, price: revivePrice(), canPay, have: coinsAvailable(), left: MAX_REVIVES - run.revives });
+  audio.sfx('click');
+  return true;
+}
+
+function reviveWithCoins() {
+  if (state !== 'revive' || reviveBusy) return;
+  let price = revivePrice();
+  if (coinsAvailable() < price) { audio.sfx('stumble'); return; }
+  const fromBank = Math.min(Save.data.bank, price);
+  Save.data.bank -= fromBank; price -= fromBank;
+  run.coins -= price;                    // the rest comes out of this run's coins
+  Save.save();
+  audio.sfx('buy');
+  revive();
+}
+
+function reviveWithAd() {
+  if (state !== 'revive' || reviveBusy || !adsReady()) return;
+  reviveBusy = true;
+  ui.reviveBusy(true);
+  window.CielAds.rewarded('revive').then(r => {
+    reviveBusy = false;
+    ui.reviveBusy(false);
+    if (state !== 'revive') return;
+    if (r && r.rewarded) { run.adRevive = true; revive(); }
+    else { ui.message('No ad right now', 1200); ui.reviveAdGone(); reviveT = Math.max(reviveT, 3); }
+  }, () => { reviveBusy = false; ui.reviveBusy(false); ui.reviveAdGone(); });
+}
+
+// put the runner back on their feet where they fell, with a short untouchable dash
+// (the dash carries them over a gap, through the obstacle and around a missed turn)
+function revive() {
+  const r = run;
+  r.revives++;
+  r.dead = false; r.deadT = 0; r.reason = '';
+  r.falling = false; r.splashed = false; r.y = 0; r.vy = 0;
+  r.slideT = 0; r.slideQueued = false; r.stumbleT = 0; r.slowT = 0;
+  r.pendingTurn = null; r.pendingT = 0;
+  r.launch = 0.4;
+  r.pw.boost = Math.max(r.pw.boost, REVIVE_DASH);
+  r.invulnT = REVIVE_DASH + 1.2;
+  r.introT = 1.2;                        // the beast drops back behind you again
+  player.reset();
+  state = 'playing';
+  ui.show(null);
+  last = performance.now(); dbg.ignore(5);
+  fx.powerBurst(tmp2.copy(player.root.position).setY(player.root.position.y + 1), PW_COLOR.shield);
+  audio.sfx('power');
+  ui.message('Revived! Keep running!', 1200);
+}
+
+function endRun() {
+  state = 'over';
+  const score = Math.floor(run.dist + run.coins * 10);
+  const isBest = score > Save.data.best;
+  if (isBest) Save.data.best = score;
+  Save.data.bank += run.coins;                       // coins go into the bank for the shop
+  Save.save();
+  ui.powers([]);
+  ui.gameOver({ reason: run.reason, score, distance: Math.floor(run.dist), coins: run.coins, best: Save.data.best, isBest, bank: Save.data.bank,
+    daily, dailyDone: Save.data.daily.done, dailyNow: run.stats[daily.stat] });
 }
 
 function die(reason) {
@@ -563,22 +652,20 @@ function frame(now) {
     ui.hud(score, Math.floor(run.dist), run.coins);
     if (frameNo % 4 === 0) {         // power-up timers: 15 updates a second is plenty
       pwList.length = 0;
-      for (const k in run.pw) if (run.pw[k] > 0) pwList.push({ icon: POWER[k].icon, left: run.pw[k], frac: run.pw[k] / duration(k, Save.data.upg[k]) });
+      for (const k in run.pw) if (run.pw[k] > 0) pwList.push({ icon: POWER[k].icon, left: run.pw[k], frac: Math.min(1, run.pw[k] / duration(k, Save.data.upg[k])) });
       ui.powers(pwList);
     }
     dbg.add('ui', performance.now() - t1);
     if (run.dead) {
       run.deadT += dt;
-      if (run.deadT > 1.4 && state === 'dying') {
-        state = 'over';
-        const isBest = score > Save.data.best;
-        if (isBest) Save.data.best = score;
-        Save.data.bank += run.coins;                       // coins go into the bank for the shop
-        Save.save();
-        ui.powers([]);
-        ui.gameOver({ reason: run.reason, score, distance: Math.floor(run.dist), coins: run.coins, best: Save.data.best, isBest, bank: Save.data.bank,
-          daily, dailyDone: Save.data.daily.done, dailyNow: run.stats[daily.stat] });
-      }
+      if (run.deadT > 1.4 && state === 'dying') { if (!offerRevive()) endRun(); }
+    }
+  } else if (state === 'revive') {
+    // second-chance countdown (frozen while an ad is on screen)
+    if (!reviveBusy) {
+      reviveT -= Math.min(frameMs, 250) / 1000;   // real seconds, even on a slow device
+      ui.reviveTick(reviveT / REVIVE_TIME);
+      if (reviveT <= 0) endRun();
     }
   } else if (state === 'start' || state === 'shop') {
     run.t += dt;
@@ -746,7 +833,7 @@ Models.load().then(() => {
 });
 
 // handy for debugging and automated tests
-window.JRR = { get run() { return run; }, get state() { return state; }, world, startGame, step, LANES, TURN_SIZE, Save, fx, player, Models, setTheme, camera, renderer, scene, dbg, chaser, audio, ui, newRun,
+window.JRR = { get run() { return run; }, get state() { return state; }, die, world, startGame, step, LANES, TURN_SIZE, Save, fx, player, Models, setTheme, camera, renderer, scene, dbg, chaser, audio, ui, newRun,
   quality: { get tier() { return tier; }, get mode() { return qMode; }, device: () => devInfo, auto: () => autoTier, apply: t => applyQuality(t, 'test'), cycle: () => cycleQuality() },
   // graphics switches for performance checks (console / automated tests)
   gfx: {

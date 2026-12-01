@@ -117,6 +117,22 @@
   </section>
 
   <!-- game over -->
+  <section class="screen hidden" id="scrRevive">
+    <div class="panel revive">
+      <div class="ribbon">SECOND CHANCE</div>
+      <p class="reason" id="reviveReason"></p>
+      <div class="revive-ring" aria-hidden="true">
+        <svg viewBox="0 0 100 100"><circle class="trk" cx="50" cy="50" r="44"/><circle class="bar" id="reviveBar" cx="50" cy="50" r="44" pathLength="100"/></svg>
+        <b id="reviveCount">6</b>
+      </div>
+      <p class="revive-sub">Get back up where you fell. Your score and coins stay.</p>
+      <button class="btn go" id="btnReviveAd">▶ <span>Watch ad</span> <small>FREE</small></button>
+      <button class="btn" id="btnReviveCoins"><i class="coin"></i><em id="reviveCost">150</em> Revive</button>
+      <p class="revive-have" id="reviveHave"></p>
+      <button class="btn ghost small" id="btnReviveSkip">No thanks</button>
+    </div>
+  </section>
+
   <section class="screen hidden" id="scrOver">
     <div class="panel over">
       <div class="ribbon red">GAME OVER</div>
