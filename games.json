@@ -1,5 +1,17 @@
 [
   {
+    "id": "jungle-ruins-runner",
+    "title": "Jungle Ruins Runner",
+    "category": "Action",
+    "branch": "JungleRuinsRunner",
+    "path": "./JungleRuinsRunner/",
+    "thumbnail": "./assets/JungleRuinsRunner.jpg",
+    "featured": true,
+    "orientation": "landscape",
+    "description": "Run, jump, slide and turn through ancient jungle ruins and a frozen temple! Dodge fire pits and stone beams, ride mine carts and ziplines, grab power-ups and stay ahead of the beast.",
+    "addedDate": "2026-12-01"
+  },
+  {
     "id": "bounce-hero",
     "title": "Bounce Hero",
     "category": "Action",
