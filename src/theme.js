@@ -103,7 +103,8 @@ export function applyTheme(id, ctx) {
   const { scene, renderer, hemi, sun, world, fx } = ctx;
   if (scene.background) scene.background.dispose();
   scene.background = skyTexture(th.sky, th.sunGlow);
-  scene.fog.color.setHex(th.fog[0]); scene.fog.near = th.fog[1]; scene.fog.far = th.fog[2];
+  const fs = ctx.fogScale || 1;   // lower quality tiers see a little less far (fewer things to draw)
+  scene.fog.color.setHex(th.fog[0]); scene.fog.near = th.fog[1] * fs; scene.fog.far = th.fog[2] * fs;
   hemi.color.setHex(th.hemi[0]); hemi.groundColor.setHex(th.hemi[1]); hemi.intensity = th.hemi[2];
   sun.color.setHex(th.sun[0]); sun.intensity = th.sun[1];
   renderer.toneMappingExposure = th.exposure;

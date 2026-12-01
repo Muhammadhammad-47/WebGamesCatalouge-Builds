@@ -2,16 +2,22 @@
 export class Audio {
   constructor() { this.ctx = null; this.muted = false; this.playing = false; }
 
+  // Create the audio context early (at load, behind the loading screen). Opening the sound device is slow
+  // (on macOS it stalled frames for ~2.5 s); doing it when Play is pressed froze the start of every first run.
+  // The context starts "suspended"; unlock() on the first tap/key only has to resume it, which is cheap.
+  prepare() {
+    if (this.ctx) return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    this.ctx = new AC();
+    this.master = this.ctx.createGain(); this.master.gain.value = this.muted ? 0 : 0.5; this.master.connect(this.ctx.destination);
+    this.musicBus = this.ctx.createGain(); this.musicBus.gain.value = 0.32; this.musicBus.connect(this.master);
+    this.noiseBuffer();
+  }
   // browsers only start audio after a user gesture
   unlock() {
-    if (!this.ctx) {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
-      this.ctx = new AC();
-      this.master = this.ctx.createGain(); this.master.gain.value = this.muted ? 0 : 0.5; this.master.connect(this.ctx.destination);
-      this.musicBus = this.ctx.createGain(); this.musicBus.gain.value = 0.32; this.musicBus.connect(this.master);
-    }
-    if (this.ctx.state === 'suspended') this.ctx.resume();
+    if (!this.ctx) this.prepare();
+    if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
   }
 
   setMuted(m) {
@@ -28,14 +34,24 @@ export class Audio {
     o.connect(g); g.connect(bus || this.master); o.start(t); o.stop(t + dur + 0.02);
   }
 
+  // One shared 2-second white-noise buffer, made once. Every noise sound plays a random slice of it
+  // and fades with a gain ramp, instead of allocating a new buffer per sound (that caused GC pauses).
+  noiseBuffer() {
+    if (!this.nbuf) {
+      const n = this.ctx.sampleRate * 2, buf = this.ctx.createBuffer(1, n, this.ctx.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+      this.nbuf = buf;
+    }
+    return this.nbuf;
+  }
   noise(dur, vol = 0.2, freq = 1000, delay = 0, bus, q = 1) {
     if (!this.ctx) return;
-    const t = this.ctx.currentTime + delay, n = Math.max(1, Math.floor(this.ctx.sampleRate * dur));
-    const buf = this.ctx.createBuffer(1, n, this.ctx.sampleRate), d = buf.getChannelData(0);
-    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+    const t = this.ctx.currentTime + delay;
     const s = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
-    s.buffer = buf; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q; g.gain.value = vol;
-    s.connect(f); f.connect(g); g.connect(bus || this.master); s.start(t);
+    s.buffer = this.noiseBuffer(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q;
+    g.gain.setValueAtTime(vol, t); g.gain.linearRampToValueAtTime(0.0001, t + dur);
+    s.connect(f); f.connect(g); g.connect(bus || this.master);
+    s.start(t, Math.random() * Math.max(0, 2 - dur - 0.01), dur);
   }
 
   sfx(name) {

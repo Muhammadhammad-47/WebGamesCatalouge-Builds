@@ -48,11 +48,16 @@ class Particles {
     this.points.renderOrder = 5;
     scene.add(this.points);
     this.active = 0;
+    this.rate = 1;
   }
   // o: { size, grow (size multiplier at the end), life, gravity, drag, color: [r, g, b] }
   emit(x, y, z, vx, vy, vz, o) {
+    if (this.rate < 1 && Math.random() > this.rate) return;     // fewer particles on weaker devices
     const i = this.next; this.next = (i + 1) % this.max;
-    this.pos.set([x, y, z], i * 3); this.vel.set([vx, vy, vz], i * 3); this.col.set(o.color, i * 3);
+    const k = i * 3, c = o.color;   // plain writes: no temporary arrays (less garbage collection)
+    this.pos[k] = x; this.pos[k + 1] = y; this.pos[k + 2] = z;
+    this.vel[k] = vx; this.vel[k + 1] = vy; this.vel[k + 2] = vz;
+    this.col[k] = c[0]; this.col[k + 1] = c[1]; this.col[k + 2] = c[2];
     this.s0[i] = o.size; this.grow[i] = o.grow ?? 1; this.life[i] = o.life; this.age[i] = 0;
     this.grav[i] = o.gravity ?? 0; this.drag[i] = o.drag ?? 0;
     this.active = this.max;
@@ -116,6 +121,12 @@ class Snow {
   }
 }
 
+// Particle options are written into one reused object and colours are constants, so emitting
+// hundreds of particles a second creates no garbage for the collector to clean up.
+const OPT = { size: 0, grow: 1, life: 1, gravity: 0, drag: 0, color: null };
+export function O(size, grow, life, gravity, drag, color) { OPT.size = size; OPT.grow = grow; OPT.life = life; OPT.gravity = gravity; OPT.drag = drag; OPT.color = color; return OPT; }
+const C_GOLD = [1, 0.82, 0.25], C_WHITE = [1, 1, 0.85], C_SPLASH = [0.75, 0.97, 0.9], C_DROP = [0.8, 1, 0.95];
+const C_DEBRIS = [0.45, 0.4, 0.36], C_SPARK = [1, 0.7, 0.35], C_RAIL = [1, 0.75, 0.3], C_BOOST = [1, 0.85, 0.3];
 const rand = (a, b) => a + Math.random() * (b - a);
 
 export class FX {
@@ -127,6 +138,11 @@ export class FX {
     this.trauma = 0;                                    // camera shake amount 0..1, fades out
     this.t = 0;
     this.dustT = 0;
+  }
+  tint(c, v) { const t = this._tint || (this._tint = [0, 0, 0]); t[0] = c[0] * v; t[1] = c[1] * v; t[2] = c[2] * v; return t; }   // reused scratch colour
+  setQuality(q) {
+    this.spark.rate = this.dust.rate = q.particles;
+    this.snow.geo.setDrawRange(0, Math.round(this.snow.n * q.particles));
   }
   setTheme(th) { this.dustColor = th.dust; this.snow.points.visible = !!th.snow; }
 
@@ -150,14 +166,14 @@ export class FX {
     for (let i = 0; i < 12; i++) {
       const a = Math.random() * Math.PI * 2, sp = rand(2, 4.5);
       this.spark.emit(p.x, p.y, p.z, Math.cos(a) * sp, rand(1, 4), Math.sin(a) * sp,
-        { size: rand(0.14, 0.26), grow: 0.2, life: rand(0.35, 0.6), gravity: 7, drag: 2.5, color: i % 4 ? [1, 0.82, 0.25] : [1, 1, 0.85] });
+        O(rand(0.14, 0.26), 0.2, rand(0.35, 0.6), 7, 2.5, i % 4 ? C_GOLD : C_WHITE));
     }
   }
 
   powerBurst(p, color) {
     for (let i = 0; i < 30; i++) {
       const a = Math.random() * Math.PI * 2, e = rand(-0.6, 1), sp = rand(3, 6.5);
-      this.spark.emit(p.x, p.y, p.z, Math.cos(a) * sp, e * sp, Math.sin(a) * sp, { size: rand(0.2, 0.36), grow: 0.1, life: rand(0.5, 0.85), drag: 3, color });
+      this.spark.emit(p.x, p.y, p.z, Math.cos(a) * sp, e * sp, Math.sin(a) * sp, O(rand(0.2, 0.36), 0.1, rand(0.5, 0.85), 0, 3, color));
     }
   }
 
@@ -168,7 +184,7 @@ export class FX {
       const sp = rand(0.5, 1.8) * strength;
       this.dust.emit(p.x + rand(-0.25, 0.25), p.y + 0.08, p.z + rand(-0.25, 0.25),
         back.x * sp + rand(-0.5, 0.5), rand(0.5, 1.4) * strength, back.z * sp + rand(-0.5, 0.5),
-        { size: rand(0.3, 0.5), grow: 2.6, life: rand(0.45, 0.8), gravity: 0.6, drag: 2.2, color: [c[0] * rand(0.9, 1.05), c[1] * rand(0.9, 1.05), c[2] * rand(0.9, 1.05)] });
+        O(rand(0.3, 0.5), 2.6, rand(0.45, 0.8), 0.6, 2.2, this.tint(c, rand(0.9, 1.05))));
     }
   }
 
@@ -185,9 +201,9 @@ export class FX {
     this.dustT -= dt;
     if (this.dustT > 0) return;
     this.dustT = 0.05;
-    this.footDust(p, back, 3, 1.8, [0.75, 0.97, 0.9]);
+    this.footDust(p, back, 3, 1.8, C_SPLASH);
     this.spark.emit(p.x, p.y + 0.1, p.z, back.x * 2 + (Math.random() - 0.5) * 2, 2 + Math.random() * 2, back.z * 2 + (Math.random() - 0.5) * 2,
-      { size: 0.12, life: 0.4, gravity: 12, color: [0.8, 1, 0.95] });
+      O(0.12, 1, 0.4, 12, 0, C_DROP));
   }
 
   landing(p, back) { this.footDust(p, back, 10, 1.6); this.shake(0.08); }
@@ -198,11 +214,11 @@ export class FX {
     for (let i = 0; i < 34; i++) {
       const a = Math.random() * Math.PI * 2, sp = rand(1.5, 6);
       this.dust.emit(p.x, p.y + rand(0.2, 1.6), p.z, Math.cos(a) * sp, rand(1, 5), Math.sin(a) * sp,
-        { size: rand(0.35, 0.8), grow: 2.2, life: rand(0.6, 1.2), gravity: 5, drag: 2, color: i % 3 ? c : [0.45, 0.4, 0.36] });
+        O(rand(0.35, 0.8), 2.2, rand(0.6, 1.2), 5, 2, i % 3 ? c : C_DEBRIS));
     }
     for (let i = 0; i < 16; i++) {
       const a = Math.random() * Math.PI * 2, sp = rand(3, 8);
-      this.spark.emit(p.x, p.y + 1, p.z, Math.cos(a) * sp, rand(1, 5), Math.sin(a) * sp, { size: rand(0.1, 0.2), life: rand(0.3, 0.55), gravity: 12, drag: 1, color: [1, 0.7, 0.35] });
+      this.spark.emit(p.x, p.y + 1, p.z, Math.cos(a) * sp, rand(1, 5), Math.sin(a) * sp, O(rand(0.1, 0.2), 1, rand(0.3, 0.55), 12, 1, C_SPARK));
     }
   }
 
@@ -210,12 +226,12 @@ export class FX {
   railSparks(p) {
     if (Math.random() > 0.35) return;
     const side = Math.random() < 0.5 ? -0.55 : 0.55;
-    this.spark.emit(p.x + side, p.y + 0.2, p.z, rand(-1, 1), rand(1, 3), rand(-1, 1), { size: rand(0.08, 0.16), life: rand(0.2, 0.4), gravity: 14, color: [1, 0.75, 0.3] });
+    this.spark.emit(p.x + side, p.y + 0.2, p.z, rand(-1, 1), rand(1, 3), rand(-1, 1), O(rand(0.08, 0.16), 1, rand(0.2, 0.4), 14, 0, C_RAIL));
   }
 
   // golden streaks behind the runner during speed boost
   boostTrail(p, back) {
-    this.spark.emit(p.x + rand(-0.4, 0.4), p.y + rand(0.3, 1.8), p.z + rand(-0.4, 0.4), back.x * 6, 0, back.z * 6, { size: rand(0.15, 0.3), grow: 0.3, life: 0.3, color: [1, 0.85, 0.3] });
+    this.spark.emit(p.x + rand(-0.4, 0.4), p.y + rand(0.3, 1.8), p.z + rand(-0.4, 0.4), back.x * 6, 0, back.z * 6, O(rand(0.15, 0.3), 0.3, 0.3, 0, 0, C_BOOST));
   }
 
   update(dt, camPos) {

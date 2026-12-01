@@ -19,6 +19,7 @@ export class UI {
     on('btnMute', handlers.mute);
     on('btnMute2', handlers.mute);
     on('btnHelp', () => $('help').classList.remove('hidden'));
+    on('btnQuality', handlers.quality);
     on('btnHelpClose', () => $('help').classList.add('hidden'));
     $('shopList').addEventListener('click', e => {
       const b = e.target.closest('button[data-buy]');
@@ -35,6 +36,12 @@ export class UI {
     for (const id of SCREENS) $(id).classList.toggle('hidden', id !== screen);
     $('help').classList.add('hidden');
     $('hud').classList.toggle('hidden', screen === 'scrStart' || screen === 'scrShop');
+  }
+
+  // quality button: the setting (Auto / Low / Medium / High) and, for Auto, what it picked
+  setQuality(mode, active) {
+    $('qualityLabel').textContent = mode === 'Auto' ? `Auto · ${active}` : mode;
+    $('btnQuality').setAttribute('aria-label', `Graphics quality: ${mode}${mode === 'Auto' ? ' (' + active + ')' : ''}`);
   }
 
   setMuted(m) {
