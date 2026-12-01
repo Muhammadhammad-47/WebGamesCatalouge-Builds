@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Jungle Ruins Runner | CIEL Games</title>
+  <meta name="description" content="Run through ancient jungle ruins! Jump walls, slide under gates, turn at the junctions, grab coins and stay ahead of the beast.">
+  <meta name="theme-color" content="#2f3a1c">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23355a22'/><path d='M8 26l6-12 4 6 6-10' stroke='%23ffc83d' stroke-width='3.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./style.css">
+  <!-- Lets the game also run as plain static files (no build step), e.g. on GitHub Pages.
+       Under `npm run dev` / `npm run build`, Vite resolves "three" from node_modules instead. -->
+  <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }</script>
+  <script src="./ciel-ads.js" data-client="" data-gap="90" data-first-delay="45"></script>
+</head>
+<body>
+  <!-- CIEL Games loading screen -->
+  <script src="./ciel-loader.js"></script>
+
+  <canvas id="game"></canvas>
+
+  <!-- HUD -->
+  <div class="hud hidden" id="hud">
+    <div class="hud-l">
+      <div class="score-box">
+        <small>SCORE</small><b id="hudScore">0</b>
+        <span class="dist" id="distPill"><i class="ico-run"></i><b id="hudDist">0 m</b></span>
+      </div>
+    </div>
+    <div class="hud-r">
+      <div class="coin-chip" id="coinPill"><i class="coin"></i><b id="hudCoins">0</b></div>
+      <button class="round sm" id="btnMute2" aria-label="Mute">🔊</button>
+      <button class="round sm" id="btnPause" aria-label="Pause"><span class="ico-pause"><i></i><i></i></span></button>
+    </div>
+  </div>
+  <div class="hud-powers" id="hudPowers"></div>
+  <div class="msg hidden" id="msg"></div>
+
+  <!-- start: full-screen menu -->
+  <section class="screen menu" id="scrStart">
+    <header class="menu-top">
+      <div class="brand-chip"><b>CIEL</b><span>GAMES</span></div>
+      <div class="chips">
+        <div class="chip"><span class="chip-ico">🏆</span><b id="startBest">0</b></div>
+        <div class="chip"><i class="coin"></i><b id="startBank">0</b></div>
+      </div>
+    </header>
+
+    <main class="menu-mid">
+      <h1 class="logo"><small>JUNGLE RUINS</small><span>RUNNER</span></h1>
+      <p class="tag">Run · Jump · Slide · Turn · Don't look back</p>
+      <div class="maps" id="mapPick" role="radiogroup" aria-label="Choose a map">
+        <button class="map jungle" data-map="jungle" role="radio">
+          <span class="map-art"><i class="sun"></i><i class="hill a"></i><i class="hill b"></i><i class="path"></i></span>
+          <b>Jungle Ruins</b>
+        </button>
+        <button class="map frozen" data-map="frozen" role="radio">
+          <span class="map-art"><i class="sun"></i><i class="hill a"></i><i class="hill b"></i><i class="path"></i></span>
+          <b>Frozen Temple</b>
+        </button>
+      </div>
+      <button class="btn play" id="btnStart"><span class="tri"></span><span class="lbl">PLAY<small>Tap / Press Space</small></span></button>
+      <div class="daily" id="dailyCard">
+        <span class="daily-ico">📅</span>
+        <div class="daily-txt"><small>DAILY CHALLENGE</small><b id="dailyText"></b></div>
+        <em id="dailyReward"></em>
+      </div>
+    </main>
+
+    <footer class="menu-bottom">
+      <button class="round lbl" id="btnShop"><span>🛒</span><small>Shop</small></button>
+      <button class="round" id="btnMute" aria-label="Mute">🔊</button>
+      <button class="round" id="btnHelp" aria-label="How to play">?</button>
+      <button class="round" id="btnExit" aria-label="Exit">✕</button>
+    </footer>
+
+    <div class="help hidden" id="help">
+      <div class="panel">
+        <h2>How to play</h2>
+        <div class="howto">
+          <div><span class="keys"><kbd>←</kbd><kbd>→</kbd></span><span>Change lane · turn at junctions</span></div>
+          <div><span class="keys"><kbd>↑</kbd><kbd>Space</kbd></span><span>Jump over walls and gaps</span></div>
+          <div><span class="keys"><kbd>↓</kbd></span><span>Slide under gates and logs</span></div>
+          <div><span class="keys"><kbd>M</kbd><kbd>P</kbd></span><span>Mute · Pause</span></div>
+          <div><span class="keys">👆</span><span>Phones: swipe up, down, left, right</span></div>
+          <div><span class="keys">🧲🛡️⚡</span><span>Grab power-ups, upgrade them in the Shop</span></div>
+        </div>
+        <button class="btn" id="btnHelpClose">Got it</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- shop -->
+  <section class="screen hidden" id="scrShop">
+    <div class="panel shop">
+      <div class="ribbon">SHOP</div>
+      <p class="tag">Spend coins to make power-ups last longer</p>
+      <div class="bank"><i class="coin big"></i><b id="shopBank">0</b></div>
+      <div class="shop-list" id="shopList"></div>
+      <button class="btn ghost" id="btnShopBack">← Back</button>
+    </div>
+  </section>
+
+  <!-- pause -->
+  <section class="screen hidden" id="scrPause">
+    <div class="panel">
+      <div class="ribbon">PAUSED</div>
+      <button class="btn" id="btnResume">▶ Resume</button>
+      <button class="btn ghost" id="btnQuit">⌂ Main menu</button>
+    </div>
+  </section>
+
+  <!-- game over -->
+  <section class="screen hidden" id="scrOver">
+    <div class="panel over">
+      <div class="ribbon red">GAME OVER</div>
+      <p class="reason" id="overReason"></p>
+      <div class="big-score"><small>SCORE</small><b id="overScore">0</b></div>
+      <div class="new-best hidden" id="newBest">★ NEW BEST ★</div>
+      <div class="stats">
+        <div><span>Distance</span><b id="overDist">0 m</b></div>
+        <div><span>Coins</span><b><i class="coin"></i><em id="overCoins">0</em></b></div>
+        <div><span>Best</span><b id="overBest">0</b></div>
+        <div><span>Bank</span><b><i class="coin"></i><em id="overBank">0</em></b></div>
+      </div>
+      <p class="over-daily" id="overDaily"></p>
+      <button class="btn" id="btnAgain">↻ Play Again</button>
+      <div class="row">
+        <button class="btn ghost" id="btnShop2">🛒 Shop</button>
+        <button class="btn ghost" id="btnMenu">⌂ Menu</button>
+      </div>
+    </div>
+  </section>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
