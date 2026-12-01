@@ -1,6 +1,6 @@
 // Jungle Ruins Runner: start screen, shop, HUD (with power-up timers), pause and game over.
 const $ = id => document.getElementById(id);
-const SCREENS = ['scrStart', 'scrShop', 'scrPause', 'scrOver'];
+const SCREENS = ['scrStart', 'scrShop', 'scrPause', 'scrRevive', 'scrOver'];
 
 export class UI {
   constructor(handlers) {
@@ -20,6 +20,9 @@ export class UI {
     on('btnMute2', handlers.mute);
     on('btnHelp', () => $('help').classList.remove('hidden'));
     on('btnQuality', handlers.quality);
+    on('btnReviveAd', handlers.reviveAd);
+    on('btnReviveCoins', handlers.reviveCoins);
+    on('btnReviveSkip', handlers.reviveSkip);
     on('btnHelpClose', () => $('help').classList.add('hidden'));
     $('shopList').addEventListener('click', e => {
       const b = e.target.closest('button[data-buy]');
@@ -101,6 +104,33 @@ export class UI {
     el.textContent = text; el.classList.remove('hidden', 'pop'); void el.offsetWidth; el.classList.add('pop');
     clearTimeout(this.mt); this.mt = setTimeout(() => el.classList.add('hidden'), ms);
   }
+
+  // second-chance screen: watch an ad (once per run) or pay coins, before the countdown runs out
+  revive(r) {
+    $('reviveReason').textContent = r.reason;
+    $('btnReviveAd').classList.toggle('hidden', !r.ad);
+    $('reviveCost').textContent = r.price;
+    $('reviveHave').textContent = `You have ${r.have} coins · ${r.left} revive${r.left === 1 ? '' : 's'} left`;
+    $('btnReviveCoins').disabled = !r.canPay;
+    this.reviveBusy(false);
+    this.lastRevive = -1;
+    this.reviveTick(1);
+    this.show('scrRevive');
+  }
+
+  reviveTick(frac) {
+    frac = Math.max(0, frac);
+    const secs = Math.ceil(frac * 6);
+    if (secs !== this.lastRevive) { this.lastRevive = secs; $('reviveCount').textContent = secs; }
+    $('reviveBar').style.strokeDashoffset = String(100 - frac * 100);
+  }
+
+  reviveBusy(on) {
+    for (const id of ['btnReviveAd', 'btnReviveCoins', 'btnReviveSkip']) $(id).classList.toggle('busy', on);
+    $('btnReviveAd').querySelector('span').textContent = on ? 'Loading ad…' : 'Watch ad';
+  }
+
+  reviveAdGone() { $('btnReviveAd').classList.add('hidden'); }
 
   gameOver(r) {
     $('overReason').textContent = r.reason;
