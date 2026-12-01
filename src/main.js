@@ -153,6 +153,7 @@ const ui = new UI({
   exit: () => {
     try { if (window.parent && window.parent !== window) { window.parent.postMessage({ action: 'closeModal', type: 'GAME_ENDED' }, '*'); return; } } catch (e) { /* ignore */ }
     if (history.length > 1) history.back();
+    else window.close();                // a tab the game opened by itself
   },
 });
 
@@ -208,6 +209,7 @@ document.addEventListener('visibilitychange', () => dbg.ignore(10));
 window.addEventListener('keydown', e => { if (e.key === 'm' || e.key === 'M') toggleMute(); });
 
 new Input((a, src) => {
+  if (!document.getElementById('exitAsk').classList.contains('hidden')) return;   // exit popup is open
   audio.unlock();
   if (state === 'start' || state === 'over') { if (a === 'start' || (a === 'up' && src === 'space')) startGame(); return; }
   if (a === 'pause') { togglePause(); return; }

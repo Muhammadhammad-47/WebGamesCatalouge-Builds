@@ -80,6 +80,16 @@
       <button class="round" id="btnExit" aria-label="Exit">✕</button>
     </footer>
 
+    <div class="help hidden" id="exitAsk" role="dialog" aria-modal="true" aria-labelledby="exitTitle">
+      <div class="panel exit-ask">
+        <div class="exit-icon">🏃</div>
+        <h2 id="exitTitle">Leave the game?</h2>
+        <p class="revive-sub">Your best score and coins are saved.</p>
+        <button class="btn go" id="btnExitStay">▶ Keep playing</button>
+        <button class="btn ghost" id="btnExitYes">✕ Close game</button>
+      </div>
+    </div>
+
     <div class="help hidden" id="help">
       <div class="panel">
         <h2>How to play</h2>
