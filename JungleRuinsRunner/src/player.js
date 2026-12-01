@@ -1,6 +1,8 @@
 // Jungle Ruins Runner: the runner (an explorer made of primitives) and the creature that chases them.
 import * as THREE from 'three';
 import { findClip } from './assets.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { craggy } from './obstacles.js';
 
 const AIR_TIME = 0.69, SLIDE_TIME = 0.75;   // jump / slide durations in the game, clips are stretched to fit
 // clip roles and the keywords used to find them in a model
@@ -196,9 +198,17 @@ export class Player {
   }
 
   // state: { speed, sliding, airborne, dead, mode: 'run' | 'cart' | 'zip', shield, boost }
+  // st.speed is the runner's real ground speed (units/s), so the stride always matches the movement
   animate(dt, st) {
-    this.phase += dt * (4 + st.speed * 0.42);
+    // one stride cycle (two steps) covers more ground the faster you run, like a real sprinter:
+    // about 1.9 cycles/s at the start speed and 2.5 at top speed
+    const cycle = 2.6 + st.speed * 0.3;
+    this.phase += dt * Math.PI * 2 * st.speed / cycle;
     const sw = Math.sin(this.phase);
+    // short knee dip when landing from a jump
+    if (this.wasAir && !st.airborne && !st.sliding && !st.dead) this.landT = 0.22;
+    this.wasAir = st.airborne;
+    if (this.landT > 0) this.landT = Math.max(0, this.landT - dt);
     this.cart.visible = st.mode === 'cart' && !st.dead;
     this.handle.visible = st.mode === 'zip' && !st.dead;
     this.bubble.visible = !!st.shield;
@@ -248,14 +258,21 @@ export class Player {
       // tucked jump: one knee up, arms forward and up
       limbs(1.1, -0.5, -1.4, -0.9, 1.9, -0.6, 0.6, 1.1);
     } else {
-      // running: knees fold on the back swing, elbows bent, arms swing opposite to the legs
-      const kl = 0.25 + Math.max(0, -Math.sin(this.phase - 0.6)) * 1.5, kr = 0.25 + Math.max(0, Math.sin(this.phase - 0.6)) * 1.5;
-      this.legL.rotation.x = sw * 0.85; this.legR.rotation.x = -sw * 0.85;
-      this.kneeL.rotation.x = -kl; this.kneeR.rotation.x = -kr;
-      this.armL.rotation.x = -sw * 0.75; this.armR.rotation.x = sw * 0.75;
-      this.elbowL.rotation.x = 1.25 - sw * 0.2; this.elbowR.rotation.x = 1.25 + sw * 0.2;
-      this.body.position.y = Math.abs(Math.cos(this.phase)) * 0.05;
-      this.body.rotation.y = sw * 0.08;   // shoulders twist with the stride
+      // running: knees fold on the back swing, elbows bent, arms swing opposite to the legs.
+      // The swing grows with speed (a jog at low speed, a full sprint at top speed), and joints ease
+      // toward the pose instead of snapping, so leaving a jump or a slide blends smoothly.
+      const amp = Math.min(1, st.speed / 8) * (0.7 + Math.min(0.3, st.speed * 0.012));
+      const kl = 0.2 + Math.max(0, -Math.sin(this.phase - 0.6)) * 1.5 * amp, kr = 0.2 + Math.max(0, Math.sin(this.phase - 0.6)) * 1.5 * amp;
+      const dip = this.landT > 0 ? Math.sin((this.landT / 0.22) * Math.PI) : 0;
+      const kk = Math.min(1, dt * 24);
+      const ease = (o, x) => { o.rotation.x += (x - o.rotation.x) * kk; };
+      ease(this.legL, sw * 0.95 * amp + dip * 0.35); ease(this.legR, -sw * 0.95 * amp + dip * 0.35);
+      ease(this.kneeL, -kl - dip * 0.7); ease(this.kneeR, -kr - dip * 0.7);
+      ease(this.armL, -sw * 0.8 * amp); ease(this.armR, sw * 0.8 * amp);
+      ease(this.elbowL, 1.25 - sw * 0.2 * amp); ease(this.elbowR, 1.25 + sw * 0.2 * amp);
+      this.body.position.y = Math.abs(Math.cos(this.phase)) * 0.06 * amp - dip * 0.12;
+      this.pose.position.y = -dip * 0.1;
+      this.body.rotation.y = sw * 0.08 * amp;   // shoulders twist with the stride
     }
   }
 
@@ -266,38 +283,103 @@ export class Player {
   }
 }
 
-// A hunched dark creature with glowing eyes that runs behind you after you stumble.
+// The jungle brute: an original ape/bear-like beast that gallops on its knuckles behind you after a stump.
+// Built from merged parts with baked vertex colours: body+head, eyes, and four limbs = 6 draw calls.
+const FUR = { dark: 0x3a2516, mid: 0x5a3a24, tip: 0x8a5a36, mane: 0x22150c, skin: 0x4a3c40, muzzle: 0x6e5a5a, horn: 0xeee2c8, gum: 0x8a2020 };
+function furPart(geo, hex, rough = 0.12, seed = 1) {
+  const g = craggy(geo, rough, seed);
+  const n = g.index ? g.toNonIndexed() : g;
+  const c = new THREE.Color(hex), a = new Float32Array(n.attributes.position.count * 3);
+  // slight per-vertex variation so the fur does not look like plastic
+  for (let j = 0; j < a.length; j += 3) {
+    const v = 0.85 + Math.abs(Math.sin(j * 12.9898 + seed) * 43758.5453 % 1) * 0.3;
+    a[j] = c.r * v; a[j + 1] = c.g * v; a[j + 2] = c.b * v;
+  }
+  n.setAttribute('color', new THREE.BufferAttribute(a, 3));
+  for (const k of Object.keys(n.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(k)) n.deleteAttribute(k);
+  return n;
+}
+const put = (g, x, y, z, sx = 1, sy = 1, sz = 1, rx = 0, ry = 0, rz = 0) => { g.scale(sx, sy, sz); g.rotateX(rx); g.rotateY(ry); g.rotateZ(rz); g.translate(x, y, z); return g; };
+const ico = (r = 1, d = 1) => new THREE.IcosahedronGeometry(r, d);
+
 export class Chaser {
   constructor(scene) {
-    const fur = new THREE.MeshStandardMaterial({ color: 0x1c1418, roughness: 1 });
-    const eye = new THREE.MeshStandardMaterial({ color: 0xff3020, emissive: 0xff2010, emissiveIntensity: 2.5 });
-    this.root = new THREE.Group();          // follows the path
-    this.inner = new THREE.Group();         // bobs while running
+    const fur = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 1, flatShading: true });
+    const eyeMat = new THREE.MeshStandardMaterial({ color: 0xffd040, emissive: 0xff5010, emissiveIntensity: 3 });
+    this.root = new THREE.Group();          // follows the path (faces -z like the runner)
+    this.inner = new THREE.Group();         // bounces and pitches with the gallop
     this.root.add(this.inner);
-    const body = new THREE.Mesh(new THREE.SphereGeometry(0.75, 14, 10), fur);
-    body.scale.set(1, 0.85, 1.3); body.position.y = 1.25; body.castShadow = true; this.inner.add(body);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.45, 12, 10), fur);
-    head.position.set(0, 1.75, -0.75); head.castShadow = true; this.inner.add(head);
-    for (const x of [-0.17, 0.17]) {
-      const e = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), eye);
-      e.position.set(x, 1.82, -1.15); this.inner.add(e);
-      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.35, 6), fur);
-      horn.position.set(x * 1.6, 2.15, -0.7); horn.rotation.z = -x * 2; this.inner.add(horn);
+
+    // --- body and head as one mesh: hunched torso, hump, shaggy mane, hips, head with muzzle, brow, ears, teeth, tusks
+    const B = [];
+    B.push(put(furPart(ico(), FUR.mid, 0.14, 1), 0, 1.75, -0.1, 0.95, 0.85, 1.25, -0.28));            // chest + belly
+    B.push(put(furPart(ico(), FUR.dark, 0.16, 2), 0, 2.25, 0.15, 0.85, 0.6, 0.9, -0.2));              // shoulder hump
+    B.push(put(furPart(ico(), FUR.dark, 0.14, 3), 0, 1.45, 0.85, 0.72, 0.6, 0.7));                    // hips
+    B.push(put(furPart(ico(), FUR.skin, 0.1, 4), 0, 1.45, -0.55, 0.62, 0.55, 0.6, -0.3));             // bare chest
+    for (let i = 0; i < 11; i++) {                                                                    // shaggy mane spikes
+      const a = (i / 10 - 0.5) * 2.4, y = 2.55 - Math.abs(a) * 0.25, z = -0.35 + (i % 3) * 0.32;
+      B.push(put(furPart(new THREE.ConeGeometry(0.2, 0.75, 5), i % 2 ? FUR.mane : FUR.tip, 0.05, 10 + i), Math.sin(a) * 0.6, y, z, 1, 1, 1, 0.75, 0, -Math.sin(a) * 0.9));
     }
-    this.limbs = [];
-    for (const [x, z] of [[-0.45, -0.5], [0.45, -0.5], [-0.45, 0.5], [0.45, 0.5]]) {
-      const pivot = new THREE.Group(); pivot.position.set(x, 1.0, z);
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.0, 0.22), fur); leg.position.y = -0.5; leg.castShadow = true;
-      pivot.add(leg); this.inner.add(pivot); this.limbs.push(pivot);
+    for (const sd of [-1, 1]) for (let i = 0; i < 3; i++)                                             // fur tufts on the flanks
+      B.push(put(furPart(new THREE.ConeGeometry(0.16, 0.6, 4), FUR.tip, 0.05, 30 + i), sd * 0.85, 1.55 - i * 0.12, 0.1 + i * 0.35, 1, 1, 1, 0.6, 0, sd * 1.9));
+    // head
+    B.push(put(furPart(ico(), FUR.dark, 0.1, 5), 0, 2.05, -1.2, 0.55, 0.5, 0.55));
+    B.push(put(furPart(ico(), FUR.muzzle, 0.06, 6), 0, 1.9, -1.58, 0.4, 0.28, 0.32));                // muzzle
+    B.push(put(furPart(new THREE.BoxGeometry(0.85, 0.16, 0.3), FUR.mane, 0.04, 7), 0, 2.24, -1.5, 1, 1, 1, 0.25)); // heavy brow ridge
+    B.push(put(furPart(ico(0.5, 0), FUR.gum, 0.02, 8), 0, 1.74, -1.6, 0.6, 0.22, 0.5));               // open mouth
+    B.push(put(furPart(ico(), FUR.muzzle, 0.06, 9), 0, 1.62, -1.5, 0.36, 0.14, 0.32));               // lower jaw
+    for (const sd of [-1, 1]) {
+      B.push(put(furPart(new THREE.ConeGeometry(0.13, 0.42, 4), FUR.dark, 0.03, 40), sd * 0.45, 2.42, -1.05, 1, 1, 1, -0.2, 0, -sd * 0.6));   // pointed ears
+      B.push(put(furPart(new THREE.ConeGeometry(0.06, 0.38, 5), FUR.horn, 0.02, 41), sd * 0.24, 1.78, -1.72, 1, 1, 1, -0.35, 0, sd * 0.25)); // tusks
+      for (let t = 0; t < 3; t++)                                                                                                             // teeth
+        B.push(put(furPart(new THREE.ConeGeometry(0.035, 0.13, 3), FUR.horn, 0.01, 42 + t), (t - 1) * 0.08 + sd * 0.02, 1.83, -1.79, 1, 1, 1, Math.PI, 0, 0));
     }
-    this.root.scale.setScalar(0.85);
+    this.body = new THREE.Mesh(mergeGeometries(B), fur); this.body.castShadow = true;
+    this.inner.add(this.body);
+    // glowing eyes (own material so they can glow)
+    const E = [-1, 1].map(sd => put(new THREE.IcosahedronGeometry(0.075, 1), sd * 0.2, 2.1, -1.66));
+    for (const e of E) e.deleteAttribute('uv');
+    const eg = mergeGeometries(E.map(e => { e.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(e.attributes.position.count * 2), 2)); return e; }));
+    this.eyes = new THREE.Mesh(eg, eyeMat);
+    this.inner.add(this.eyes);
+
+    // --- limbs: each one mesh hanging from a pivot (shoulder / hip)
+    const limb = (parts, x, y, z) => {
+      const pivot = new THREE.Group(); pivot.position.set(x, y, z);
+      const m = new THREE.Mesh(mergeGeometries(parts), fur); m.castShadow = true;
+      pivot.add(m); this.inner.add(pivot);
+      return pivot;
+    };
+    const arm = sd => limb([
+      put(furPart(new THREE.CylinderGeometry(0.3, 0.26, 0.95, 7, 2), FUR.mid, 0.08, 50), 0, -0.45, 0),          // upper arm
+      put(furPart(ico(), FUR.dark, 0.1, 51), 0, -0.05, 0, 0.36, 0.36, 0.36),                                       // shoulder
+      put(furPart(new THREE.CylinderGeometry(0.27, 0.32, 0.9, 7, 2), FUR.dark, 0.08, 52), 0, -1.35, -0.05),       // thick forearm
+      put(furPart(new THREE.ConeGeometry(0.2, 0.5, 4), FUR.tip, 0.04, 53), sd * 0.22, -0.95, 0.15, 1, 1, 1, 0.5, 0, sd * 1.6), // elbow tuft
+      put(furPart(ico(), FUR.skin, 0.08, 54), 0, -1.92, -0.06, 0.34, 0.26, 0.4),                                   // knuckle fist
+    ], sd * 0.88, 2.15, -0.55);
+    const leg = sd => limb([
+      put(furPart(new THREE.CylinderGeometry(0.34, 0.26, 0.75, 7, 2), FUR.mid, 0.08, 60), 0, -0.35, 0.05),        // thigh
+      put(furPart(new THREE.CylinderGeometry(0.23, 0.2, 0.6, 6, 1), FUR.dark, 0.06, 61), 0, -0.9, 0.12),          // shin
+      put(furPart(new THREE.BoxGeometry(0.32, 0.16, 0.55), FUR.skin, 0.03, 62), 0, -1.23, -0.05),                  // foot
+    ], sd * 0.55, 1.32, 0.9);
+    this.limbs = [arm(-1), arm(1), leg(-1), leg(1)];
+
+    this.root.scale.setScalar(0.8);
     this.root.visible = false;
     this.phase = 0;
     scene.add(this.root);
   }
+
+  // knuckle gallop: both arms reach nearly together, then both legs push; the body rocks and bounces
   animate(dt, speed) {
-    this.phase += dt * (6 + speed * 0.4);
-    this.limbs.forEach((l, i) => { l.rotation.x = Math.sin(this.phase + (i % 2 ? Math.PI : 0) + (i > 1 ? 0.6 : 0)) * 0.9; });
-    this.inner.position.y = Math.abs(Math.sin(this.phase)) * 0.15;
+    const cycle = 3.4 + speed * 0.16;                     // ground covered per gallop cycle
+    this.phase += dt * Math.PI * 2 * Math.max(speed, 3) / cycle;
+    const p = this.phase;
+    const [aL, aR, lL, lR] = this.limbs;
+    aL.rotation.x = Math.sin(p) * 0.85;          aR.rotation.x = Math.sin(p - 0.45) * 0.85;
+    lL.rotation.x = Math.sin(p + Math.PI) * 0.8; lR.rotation.x = Math.sin(p + Math.PI - 0.45) * 0.8;
+    this.inner.position.y = (1 - Math.cos(p * 2)) * 0.08 + Math.max(0, Math.sin(p)) * 0.12;
+    this.inner.rotation.x = Math.sin(p + 0.6) * 0.1;
+    this.inner.rotation.z = Math.sin(p * 0.5) * 0.04;
   }
 }

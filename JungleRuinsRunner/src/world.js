@@ -34,6 +34,9 @@ export class World {
     this.rects = [];         // areas plants must keep out of: every path corridor, river and pond
     this.flow = true;
     this.t = 0;
+    this.jobs = [];          // plant placement waiting to run, a little each frame (see runJobs)
+    this.dbg = null;         // frame debugger (main.js), told how long builds and plants take
+    this.q = { plants: 1, farTrees: true, ahead: 6, clouds: 12 };   // quality settings (main.js / quality.js)
 
     // the jungle floor: one big plane that follows the runner; its texture is shifted so it stays put in the world
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE), MAT.ground);
@@ -96,6 +99,11 @@ export class World {
   get(i) { return this.segments[i - this.first]; }
   get count() { return this.first + this.segments.length; }
 
+  setQuality(q) {
+    this.q = q;
+    this.decor.forEach((d, i) => { d.obj.visible = i < q.clouds; });
+  }
+
   setTheme(id, th) {
     this.theme = id;
     this.flow = th.flow !== false;     // running water (jungle) or frozen ice
@@ -133,8 +141,16 @@ export class World {
     this.t += dt;
     const t = this.t;
     MAT.flame.opacity = 0.8 + Math.sin(t * 17) * 0.08 + Math.sin(t * 29) * 0.06;
-    MAT.flame.color.setHSL(0.075 + Math.sin(t * 11) * 0.012, 1, 0.55);
+    MAT.flame.color.setHSL(0.045 + Math.sin(t * 11) * 0.012, 1, 0.52);
     this.wings.forEach((w, i) => { w.rotation.z = Math.sin(t * 9 + (i >> 1) * 0.7) * 0.6 * Math.sign(w.scale.x); });
+    // fire pits: every flame licks up and down on its own rhythm
+    for (const seg of this.segments) {
+      if (!seg.flames) continue;
+      for (const f of seg.flames) {
+        const k = 0.82 + Math.sin(t * 9 + f.ph) * 0.12 + Math.sin(t * 23 + f.ph * 2) * 0.06, hh = f.h * k;
+        f.m.scale.y = hh; f.m.position.y = seg.origin.y + f.y + hh / 2;
+      }
+    }
     for (const d of this.decor) d.obj.position.x += d.drift * dt;
     if (!this.flow) return;
     FLOW.water.offset.x += dt * 0.04; FLOW.water.offset.y -= dt * 0.22;
@@ -142,10 +158,25 @@ export class World {
     FLOW.fall.offset.y += dt * 1.5;
   }
 
+  // Plant placement is queued and done a little each frame, so building a segment never causes a spike.
+  // Segments are built far ahead in the fog, so the jungle is complete long before the runner gets there.
+  later(seg, fn) { this.jobs.push({ seg, fn }); }
+  runJobs(budgetMs) {
+    if (!this.jobs.length) return;
+    const t0 = performance.now();
+    while (this.jobs.length && performance.now() - t0 < budgetMs) {
+      const j = this.jobs.shift();
+      if (!j.seg.dead) j.fn();
+    }
+    if (this.dbg) this.dbg.add('plants', performance.now() - t0);
+  }
+  flushJobs() { this.runJobs(Infinity); }
+
   // keep enough path ahead of segment index `cur`, drop what is far behind
   update(cur, playerPos) {
-    while (this.count < cur + 6) this.addSegment(this.pickType());
+    while (this.count < cur + this.q.ahead) this.addSegment(this.pickType());
     while (this.first < cur - 2) this.dropOldest();
+    this.runJobs(1.5);
     this.ground.position.x = playerPos.x; this.ground.position.z = playerPos.z;
     groundTex.offset.set(playerPos.x / GROUND_TILE, -playerPos.z / GROUND_TILE);
     this.horizon.position.set(playerPos.x, 0, playerPos.z);
@@ -197,12 +228,14 @@ export class World {
       this.lastTurn = seg.turn;
       seg.exit = (dir + (seg.turn === 'R' ? 1 : 3)) % 4;
     }
+    const t0 = performance.now();
     this.building = seg;
     // the path corridor is off limits to plants (also those planted earlier by other segments)
     this.keepClear(seg, -1, seg.length + 1, -(PATH_HALF + 1.4), PATH_HALF + 1.4);
     this.build(seg, opts);
     this.building = null;
     this.segments.push(seg);
+    if (this.dbg) { this.dbg.add('build', performance.now() - t0); this.dbg.built(type + (seg.style ? ':' + seg.style : '')); }
     return seg;
   }
 
@@ -214,6 +247,7 @@ export class World {
       pool.release(m);
     }
     seg.meshes.length = 0;
+    seg.dead = true;          // any plant jobs still queued for it are skipped
     this.rects = this.rects.filter(r => r.seg !== seg);
     this.first++;
   }
@@ -241,6 +275,7 @@ export class World {
   }
   // put a plant (or rock) on the jungle floor unless that spot is a path or water; k = its keep-out radius
   plant(seg, pool, mat, s, x, scale, k, shadow = false) {
+    if (this.q.plants < 1 && Math.random() > this.q.plants) return null;     // thinner jungle on weaker devices
     const w = this.toWorld(seg, s, x);
     if (this.blocked(w.x, w.z, k)) return null;
     const m = pool.get(mat);
@@ -268,15 +303,26 @@ export class World {
   // Three bands on each side: bushes, ferns and flowers along the edge; big trees and palms behind;
   // more giant trees further back. Frozen map: snowy bushes and pines.
   jungle(seg, s0, s1, side) {
+    for (const band of ['edge', 'trees', 'far']) this.later(seg, () => this.jungleBand(seg, s0, s1, side, band));
+  }
+  jungleBand(seg, s0, s1, side, band) {
     const P = this.pools, frozen = this.theme === 'frozen', L = seg.length;
-    // edge band
+    if (band === 'edge') this.edgeBand(seg, s0, s1, side, P, frozen);
+    else if (band === 'trees') this.treeBand(seg, s0, s1, side, P, frozen, L);
+    else this.farBand(seg, s0, s1, side, P, frozen, L);
+  }
+  edgeBand(seg, s0, s1, side, P, frozen) {
     for (let s = s0 + rnd() * 2; s < s1; s += 1.8 + rnd() * 2) {
       const x = side * (PATH_HALF + 1.6 + rnd() * 3.4);
       if (frozen) this.plant(seg, this.pick(P.bushF), MAT.veg, s, x, 0.8 + rnd() * 0.8, 0.8);
       else if (rnd() < 0.3) this.plant(seg, P.fernJ, MAT.veg, s, x, 0.8 + rnd() * 0.6, 0.7);
       else this.plant(seg, this.pick(P.bushJ), MAT.veg, s, x, 0.8 + rnd() * 0.8, 0.9);
     }
-    // trees: never right at the ends of a segment (the camera swings around corners there)
+    // a mossy boulder now and then
+    if (rnd() < 0.5) this.plant(seg, P.boulder, MAT.cliff, s0 + rnd() * (s1 - s0), side * (PATH_HALF + 3 + rnd() * 6), 1.2 + rnd() * 1.6, 1.2);
+  }
+  // trees: never right at the ends of a segment (the camera swings around corners there)
+  treeBand(seg, s0, s1, side, P, frozen, L) {
     const t0 = Math.max(s0, 4), t1 = Math.min(s1, L - 7);
     for (let s = t0 + rnd() * 3; s < t1; s += 4 + rnd() * 3.5) {
       const x = side * (7 + rnd() * 8);
@@ -284,13 +330,29 @@ export class World {
       else if (rnd() < 0.25) this.plant(seg, this.pick(P.palmJ), MAT.veg, s, x, 0.9 + rnd() * 0.35, 1.2, true);
       else if (!this.plantModel(seg, s, x)) this.plant(seg, this.pick(P.treeJ), MAT.veg, s, x, 0.85 + rnd() * 0.4, 2, true);
     }
+  }
+  farBand(seg, s0, s1, side, P, frozen, L) {
+    if (!this.q.farTrees) return;
+    const t0 = Math.max(s0, 4), t1 = Math.min(s1, L - 7);
     for (let s = t0 + rnd() * 5; s < t1 + 4; s += 5.5 + rnd() * 4) {
       const x = side * (17 + rnd() * 24);
       if (frozen) this.pineAt(seg, s, x, 7 + rnd() * 5, false);
       else this.plant(seg, this.pick(P.treeJ), MAT.veg, s, x, 1.1 + rnd() * 0.6, 2.5);
     }
-    // a mossy boulder now and then
-    if (rnd() < 0.5) this.plant(seg, P.boulder, MAT.cliff, s0 + rnd() * (s1 - s0), side * (PATH_HALF + 3 + rnd() * 6), 1.2 + rnd() * 1.6, 1.2);
+  }
+
+  // jungle behind a junction's far wall and along its closed side
+  turnJungle(seg, L, wallSide) {
+    const P = this.pools;
+    for (let i = 0; i < 7; i++) {
+      const s = L + 3 + rnd() * 20, x = wallSide * (rnd() * 26 - 3);
+      if (this.theme === 'frozen') this.pineAt(seg, s, x, 6 + rnd() * 4, false);
+      else this.plant(seg, this.pick(P.treeJ), MAT.veg, s, x, 0.9 + rnd() * 0.5, 2);
+    }
+    for (let i = 0; i < 6; i++) {
+      const s = rnd() * (L + 2), x = wallSide * (PATH_HALF + 1.6 + rnd() * 4);
+      this.plant(seg, this.theme === 'frozen' ? this.pick(P.bushF) : this.pick(P.bushJ), MAT.veg, s, x, 0.9 + rnd() * 0.7, 0.8);
+    }
   }
 
   // pine for the frozen map: trunk + crown
@@ -366,18 +428,9 @@ export class World {
         place(seg, P.ball.get(MAT.gem), L + 0.6, x, 5.4, 0.6, 0.7, 0.6);
       }
       // jungle behind the far wall and on the closed side (the open side is where the path continues)
-      for (let i = 0; i < 7; i++) {
-        const s = L + 3 + rnd() * 20, x = wallSide * (rnd() * 26 - 3);
-        if (this.theme === 'frozen') this.pineAt(seg, s, x, 6 + rnd() * 4, false);
-        else this.plant(seg, this.pick(P.treeJ), MAT.veg, s, x, 0.9 + rnd() * 0.5, 2);
-      }
-      for (let i = 0; i < 6; i++) {
-        const s = rnd() * (L + 2), x = wallSide * (PATH_HALF + 1.6 + rnd() * 4);
-        this.plant(seg, this.theme === 'frozen' ? this.pick(P.bushF) : this.pick(P.bushJ), MAT.veg, s, x, 0.9 + rnd() * 0.7, 0.8);
-      }
+      this.later(seg, () => this.turnJungle(seg, L, wallSide));
       return;
     }
-
     if (seg.type === 'gap') {
       // a stream has washed the path away: jump it or fall in
       const g0 = 7 + Math.random() * 3, g1 = g0 + 3.4 + this.difficulty * 0.8;

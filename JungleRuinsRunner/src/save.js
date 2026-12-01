@@ -7,6 +7,7 @@ const DEFAULTS = {
   bank: 0,                                    // coins kept between runs, spent in the shop
   upg: { magnet: 0, shield: 0, boost: 0 },    // upgrade level 0..5 for each power-up
   muted: false,
+  quality: 'auto',                            // graphics: 'auto' | 'low' | 'medium' | 'high'
   theme: 'jungle',                            // map: 'jungle' | 'frozen'
   daily: { date: '', done: false },
 };

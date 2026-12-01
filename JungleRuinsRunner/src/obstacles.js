@@ -240,8 +240,9 @@ export const MAT = {
   river: new THREE.MeshStandardMaterial({ map: riverTex, color: 0x2f9a8a, roughness: 0.12, metalness: 0.15, emissive: 0x0b4a40, emissiveIntensity: 0.35 }),
   fall: new THREE.MeshStandardMaterial({ map: fallTex, color: 0xeafcff, roughness: 0.3, transparent: true, opacity: 0.92, emissive: 0x9fdcec, emissiveIntensity: 0.55, side: THREE.DoubleSide, depthWrite: false }),
   foam: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, transparent: true, opacity: 0.75, depthWrite: false }),
-  flame: new THREE.MeshBasicMaterial({ color: 0xffb030, transparent: true, opacity: 0.95 }),
-  flameCore: new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffe08a).multiplyScalar(1.3) }),   // just above 1: glows with bloom
+  // flames add light to what is behind them and skip tone mapping, so they stay a real fiery orange
+  flame: new THREE.MeshBasicMaterial({ color: 0xff5a10, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }),
+  flameCore: new THREE.MeshBasicMaterial({ color: 0xffc23a, toneMapped: false }),   // just above 1: glows with bloom
   iron: new THREE.MeshStandardMaterial({ color: 0x3a3230, metalness: 0.6, roughness: 0.5 }),
   pine: new THREE.MeshStandardMaterial({ map: pineTex, color: 0x2e7a3c, roughness: 0.9, flatShading: true }),
   pine2: new THREE.MeshStandardMaterial({ map: pineTex, color: 0x3f9446, roughness: 0.9, flatShading: true }),
@@ -469,6 +470,8 @@ export function makePools(scene) {
 }
 
 // Put a pooled mesh at segment-local (s, x, y), sized (w = sideways, h = height, l = along the path).
+// world position of a segment-local point (for effects such as fire sparks)
+place.world = (seg, s, x) => ({ x: seg.origin.x + seg.fwd.x * s + seg.right.x * x, y: seg.origin.y, z: seg.origin.z + seg.fwd.z * s + seg.right.z * x });
 export function place(seg, mesh, s, x, y, w, h, l, extraRotX = 0, extraRotZ = 0) {
   const f = seg.fwd, r = seg.right;
   mesh.position.set(seg.origin.x + f.x * s + r.x * x, seg.origin.y + y, seg.origin.z + f.z * s + r.z * x);
@@ -505,22 +508,35 @@ function gate(seg, pools, s) {
   return { kind: 'gate', s, box: { s0: s - 0.3, s1: s + 0.3, x0: -PATH_HALF, x1: PATH_HALF, y0: 1.3, y1: 1.95 } };
 }
 
-// Fallen tree lying across the path on two rocks: slide under it.
+// Heavy stone beam lying across two broken pillars: slide under it.
 function log(seg, pools, s) {
-  const trunk = place(seg, pools.cyl.get(MAT.bark), s, 0, 1.58, 0.62, PATH_HALF * 2 + 1.6, 0.62);
-  trunk.rotation.set(0, seg.yaw, Math.PI / 2, 'YXZ');
-  for (const x of [-PATH_HALF - 0.3, PATH_HALF + 0.3]) place(seg, pools.ball.get(MAT.dark), s, x, 0.7, 1.4, 1.5, 1.3);
-  place(seg, pools.ball.get(MAT.leaf2), s, PATH_HALF + 1.2, 1.9, 1.6, 1.3, 1.6);
+  const W = PATH_HALF * 2 + 1.4, tilt = (Math.random() - 0.5) * 0.04;
+  for (const x of [-PATH_HALF - 0.25, PATH_HALF + 0.25]) {
+    place(seg, pools.cyl.get(MAT.carved), s, x, 0.95, 0.95, 1.9, 0.95);                      // broken pillar
+    place(seg, pools.boulder.get(MAT.slab), s, x, 1.95, 1.05, 0.35, 1.05).castShadow = false; // its cracked top
+  }
+  place(seg, pools.box.get(MAT.slab), s, 0, 1.585, W, 0.63, 0.75, 0, tilt);                  // the beam
+  place(seg, pools.box.get(MAT.carved), s, 0, 1.6, W - 1.2, 0.3, 0.78, 0, tilt);             // carved band
+  place(seg, pools.box.get(MAT.moss), s, 0.4, 1.93, W * 0.6, 0.08, 0.6, 0, tilt).castShadow = false;
+  place(seg, pools.boulder.get(MAT.slab), s + 0.9, PATH_HALF - 0.6, 0.12, 0.5, 0.25, 0.4).castShadow = false;  // rubble
   return { kind: 'log', s, box: { s0: s - 0.3, s1: s + 0.3, x0: -PATH_HALF, x1: PATH_HALF, y0: 1.27, y1: 1.9 } };
 }
 
-// Big carved block filling one lane: change lane.
+// A fire pit filling one lane: tall flames, so go round it (change lane).
 export function block(seg, pools, s, lane) {
   const x = LANES[lane];
-  place(seg, pools.box.get(MAT.slab), s, x, 1.2, 2.0, 2.4, 1.6);
-  place(seg, pools.box.get(MAT.carved), s, x, 1.3, 1.6, 0.7, 1.65);         // carved band
-  place(seg, pools.box.get(MAT.grass), s, x, 2.43, 2.05, 0.08, 1.65);
-  return { kind: 'block', s, lane, box: { s0: s - 0.8, s1: s + 0.8, x0: x - 1.0, x1: x + 1.0, y0: 0, y1: 2.4 } };
+  place(seg, pools.cyl.get(MAT.railDark), s, x, 0.22, 2.0, 0.44, 1.6);                       // stone ring
+  place(seg, pools.cyl.get(MAT.carved), s, x, 0.38, 1.9, 0.12, 1.5).castShadow = false;
+  place(seg, pools.boulder.get(MAT.iron), s, x, 0.45, 1.6, 0.3, 1.25).castShadow = false;    // glowing coals
+  const flames = [];
+  for (const [dx, ds, w, h, core] of [[0, 0, 1.15, 2.3, false], [-0.45, 0.25, 0.8, 1.7, false], [0.45, -0.25, 0.85, 1.8, false], [0, 0, 0.55, 1.5, true], [0.3, 0.2, 0.4, 1.1, true]]) {
+    const m = place(seg, pools.cone.get(core ? MAT.flameCore : MAT.flame), s + ds, x + dx, 0.45 + h / 2, w, h, w);
+    m.castShadow = false;
+    flames.push({ m, h, y: 0.45, ph: Math.random() * 6 });
+  }
+  (seg.flames ||= []).push(...flames);
+  (seg.fires ||= []).push(place.world(seg, s, x));
+  return { kind: 'block', fire: true, s, lane, box: { s0: s - 0.8, s1: s + 0.8, x0: x - 1.0, x1: x + 1.0, y0: 0, y1: 2.4 } };
 }
 
 // ---------------------------------------------------------------- power-ups

@@ -21,6 +21,8 @@
   <script src="./ciel-loader.js"></script>
 
   <canvas id="game"></canvas>
+  <!-- draws every emoji the game uses once at load, so the first "🛒 Mine cart!" message does not stall on a font lookup -->
+  <span aria-hidden="true" style="position:fixed;left:0;top:0;opacity:0;pointer-events:none;font-size:12px">🛒🧲🛡️⚡🏅📅🏆✔★🔊🔇👆🌴❄️</span>
 
   <!-- HUD -->
   <div class="hud hidden" id="hud">
@@ -74,6 +76,7 @@
       <button class="round lbl" id="btnShop"><span>🛒</span><small>Shop</small></button>
       <button class="round" id="btnMute" aria-label="Mute">🔊</button>
       <button class="round" id="btnHelp" aria-label="How to play">?</button>
+      <button class="round lbl wide" id="btnQuality" aria-label="Graphics quality"><span>⚙</span><small id="qualityLabel">Auto</small></button>
       <button class="round" id="btnExit" aria-label="Exit">✕</button>
     </footer>
 
